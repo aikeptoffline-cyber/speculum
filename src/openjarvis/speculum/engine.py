@@ -16,6 +16,8 @@ from difflib import SequenceMatcher
 
 import httpx
 
+from openjarvis.speculum.weather import current_weather
+
 THREADS = int(os.environ.get("SPECULUM_THREADS", "4"))
 OLLAMA_URL = os.environ.get("SPECULUM_OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
 # Apache-2.0 and accurate in the phase 1 benchmark; see speculum.bench.
@@ -106,9 +108,18 @@ def ask_sentences(
     The model keeps writing while the caller speaks each sentence, so the
     first words come out long before the whole reply is done.
     """
-    # The model has no clock, so tell it the time with every request.
+    # The model has no clock or weather feed, so tell it with every request.
     now = datetime.now().strftime("%A, %B %d, %Y, %I:%M %p")
     system = f"{SYSTEM_PROMPT} The current local date and time is {now}."
+    try:
+        weather = current_weather()
+    except (httpx.HTTPError, KeyError, ValueError):
+        weather = None
+    if weather:
+        system += (
+            f" The weather in {weather['place']} right now is "
+            f"{weather['temperature']} degrees {weather['unit']}, {weather['summary']}."
+        )
     messages = [{"role": "system", "content": system}, *history]
     payload = {
         "model": model,

@@ -10,37 +10,47 @@ interface VoiceState {
   updated: number; // seconds
 }
 
+interface Weather {
+  place: string;
+  temperature: number;
+  unit: string;
+  summary: string;
+}
+
 const POLL_MS = 400;
+const WEATHER_POLL_MS = 10 * 60_000;
 // How long the last answer stays on the glass after Speculum stops talking.
 const SHOW_LAST_REPLY_MS = 30_000;
+// Slow fades make the wait for the model feel like part of the animation.
+const FADE = 'duration-[3000ms]';
 
 const STATUS_LABEL: Record<VoiceState['state'], string> = {
   idle: '',
-  listening: 'Listening…',
+  listening: "I'm all ears…",
   thinking: 'Thinking…',
   speaking: '',
 };
 
-function useVoiceState(): VoiceState | null {
-  const [voice, setVoice] = useState<VoiceState | null>(null);
+function usePoll<T>(url: string, intervalMs: number): T | null {
+  const [data, setData] = useState<T | null>(null);
   useEffect(() => {
     let stopped = false;
     const poll = async () => {
       try {
-        const res = await fetch('/v1/voice/state');
-        if (res.ok && !stopped) setVoice(await res.json());
+        const res = await fetch(url);
+        if (res.ok && !stopped) setData(await res.json());
       } catch {
-        // Server not up yet; keep showing the clock.
+        // Server not up yet; keep what is on screen.
       }
     };
     void poll();
-    const timer = window.setInterval(() => void poll(), POLL_MS);
+    const timer = window.setInterval(() => void poll(), intervalMs);
     return () => {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, []);
-  return voice;
+  }, [url, intervalMs]);
+  return data;
 }
 
 function useNow(): Date {
@@ -53,7 +63,11 @@ function useNow(): Date {
 }
 
 export function MirrorPage() {
-  const voice = useVoiceState();
+  const voice = usePoll<VoiceState>('/v1/voice/state', POLL_MS);
+  const weather = usePoll<{ weather: Weather | null }>(
+    '/v1/speculum/weather',
+    WEATHER_POLL_MS,
+  )?.weather;
   const now = useNow();
 
   const active = voice !== null && voice.state !== 'idle';
@@ -70,22 +84,41 @@ export function MirrorPage() {
         <div className="mt-2 text-3xl text-zinc-400">
           {now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
         </div>
+        {weather && (
+          <div className="mt-6">
+            <div className="text-5xl font-light">
+              {weather.temperature}°{weather.unit}{' '}
+              <span className="text-3xl text-zinc-300">{weather.summary}</span>
+            </div>
+            <div className="mt-1 text-2xl text-zinc-500">{weather.place}</div>
+          </div>
+        )}
       </div>
 
       <div
-        className={`absolute inset-x-12 bottom-16 text-center transition-opacity duration-1000 ${
+        className={`absolute inset-0 flex flex-col items-center justify-center px-24 text-center transition-opacity ${FADE} ${
           visible ? 'opacity-100' : 'opacity-0'
         }`}
       >
         {voice && STATUS_LABEL[voice.state] && (
-          <div className="mb-6 flex items-center justify-center gap-3 text-2xl text-cyan-300">
+          <div className="mb-6 flex items-center gap-3 text-2xl text-cyan-300">
             <span className="h-3 w-3 animate-pulse rounded-full bg-cyan-300" />
             {STATUS_LABEL[voice.state]}
           </div>
         )}
-        {voice?.request && <div className="mb-4 text-3xl text-zinc-400">“{voice.request}”</div>}
+        {voice?.request && (
+          <div key={voice.request} className={`mb-6 text-3xl text-zinc-400 animate-in fade-in ${FADE}`}>
+            “{voice.request}”
+          </div>
+        )}
         {voice?.reply && (
-          <div className="mx-auto max-w-5xl text-5xl font-light leading-tight">{voice.reply}</div>
+          // Keyed by request so it fades in once per answer, not per sentence.
+          <div
+            key={`reply-${voice.request}`}
+            className={`max-w-5xl text-5xl font-light leading-tight animate-in fade-in ${FADE}`}
+          >
+            {voice.reply}
+          </div>
         )}
       </div>
     </div>

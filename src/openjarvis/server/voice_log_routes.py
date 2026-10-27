@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -88,3 +89,14 @@ def set_voice_state(body: VoiceStateIn) -> dict:
 @router.get("/v1/voice/state")
 def get_voice_state() -> dict:
     return _state
+
+
+@router.get("/v1/speculum/weather")
+def get_weather() -> dict:
+    """Weather for the mirror display; empty when no location is set."""
+    from openjarvis.speculum.weather import current_weather
+
+    try:
+        return {"weather": current_weather()}
+    except (httpx.HTTPError, KeyError, ValueError):
+        return {"weather": None}
