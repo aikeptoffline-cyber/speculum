@@ -11,6 +11,7 @@ import json
 import os
 import re
 from collections.abc import Iterator
+from datetime import datetime
 from difflib import SequenceMatcher
 
 import httpx
@@ -25,7 +26,8 @@ VOICE = os.environ.get("SPECULUM_VOICE", "af_heart")
 SYSTEM_PROMPT = (
     "You are Speculum, a voice assistant built into a smart mirror. Answer "
     "briefly and conversationally, in one or two short plain sentences with "
-    "no markdown, since your answers are read aloud."
+    "no markdown, since your answers are read aloud. You cannot set alarms, "
+    "timers or reminders, or control devices, so never offer to."
 )
 
 WAKE_WORD = "speculum"
@@ -40,10 +42,11 @@ SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 def find_wake_word(text: str) -> str | None:
     """Return the request after the wake word, or None if it wasn't said.
 
-    The wake word may be one or two transcribed words among the first three.
+    The wake word may be one or two transcribed words anywhere in the text,
+    since a recording can start with background noise or other speech.
     """
     words = list(WORD.finditer(text))
-    for i in range(min(3, len(words))):
+    for i in range(len(words)):
         for n in (1, 2):
             group = words[i : i + n]
             joined = "".join(w.group().lower() for w in group)
@@ -68,6 +71,8 @@ class Ears:
             language=language,
             beam_size=1,
             vad_filter=True,
+            # Context that steers Whisper toward spelling the wake word right.
+            initial_prompt="Speculum, what time is it?",
         )
         return " ".join(s.text.strip() for s in segments).strip()
 
@@ -96,7 +101,10 @@ def ask_sentences(
     The model keeps writing while the caller speaks each sentence, so the
     first words come out long before the whole reply is done.
     """
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
+    # The model has no clock, so tell it the time with every request.
+    now = datetime.now().strftime("%A, %B %d, %Y, %I:%M %p")
+    system = f"{SYSTEM_PROMPT} The current local date and time is {now}."
+    messages = [{"role": "system", "content": system}, *history]
     payload = {
         "model": model,
         "messages": messages,

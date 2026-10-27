@@ -11,8 +11,10 @@ Usage:
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
+from pathlib import Path
 
 import httpx
 
@@ -28,6 +30,10 @@ from openjarvis.speculum.engine import (
 from openjarvis.speech.voice_io import play_wav, record_until_silence
 
 VOICE_LOG_URL = "http://127.0.0.1:8000/v1/voice/log"
+# Development only: set to a folder to save recordings where no wake word was found.
+DEBUG_AUDIO_DIR = (
+    Path(os.environ["SPECULUM_DEBUG_AUDIO"]) if os.environ.get("SPECULUM_DEBUG_AUDIO") else None
+)
 # Pause after speaking so the speaker's tail does not get recorded.
 ECHO_PAUSE_SECONDS = 1.5
 # Keep only the most recent turns in the conversation sent to the model.
@@ -77,8 +83,9 @@ def main() -> None:
     mouth = Mouth()
     history: list[dict[str, str]] = []
     last_reply = ""
-    # Load the model now so the first request doesn't wait for it.
+    # Load the model and the voice now so the first request doesn't wait.
     list(ask_sentences([{"role": "user", "content": "Say ok."}]))
+    mouth.synthesize("Ready.")
     print(f"Listening for 'Speculum' (CPU only, {THREADS} threads, {MODEL}).")
     print("Press Ctrl+C to stop.", flush=True)
 
@@ -95,8 +102,13 @@ def main() -> None:
         if not heard or is_echo(heard, last_reply):
             continue
 
+        print(f"(heard: {heard})", flush=True)
         request = find_wake_word(heard)
         if request is None:
+            if DEBUG_AUDIO_DIR:
+                # Development only: keep misses to tune the wake word.
+                DEBUG_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+                (DEBUG_AUDIO_DIR / f"miss-{int(time.time())}.wav").write_bytes(audio)
             continue
         if not request:
             # Wake word on its own: answer and listen for the request.
