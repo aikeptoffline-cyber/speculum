@@ -602,3 +602,38 @@ export const useAppStore = create<AppState>((set, get) => {
 });
 
 export { generateId };
+
+// Voice assistant messages all go into one chat, so the conversation reads
+// like a normal thread and keeps its history between page loads.
+const VOICE_CONVERSATION_ID = 'voice-conversation';
+
+export function appendVoiceMessage(
+  role: 'user' | 'assistant',
+  content: string,
+  timestamp: number,
+): void {
+  const store = loadConversations();
+  if (!store.conversations[VOICE_CONVERSATION_ID]) {
+    store.conversations[VOICE_CONVERSATION_ID] = {
+      id: VOICE_CONVERSATION_ID,
+      title: 'Voice conversation',
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      model: useAppStore.getState().selectedModel || 'default',
+      messages: [],
+    };
+  }
+  const conv = store.conversations[VOICE_CONVERSATION_ID];
+  conv.messages.push({ id: generateId(), role, content, timestamp });
+  conv.updatedAt = Date.now();
+  saveConversations(store);
+
+  const conversations = Object.values(store.conversations).sort(
+    (a, b) => b.updatedAt - a.updatedAt,
+  );
+  if (useAppStore.getState().activeId === VOICE_CONVERSATION_ID) {
+    useAppStore.setState({ messages: [...conv.messages], conversations });
+  } else {
+    useAppStore.setState({ conversations });
+  }
+}
