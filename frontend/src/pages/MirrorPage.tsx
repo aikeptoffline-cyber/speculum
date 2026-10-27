@@ -18,7 +18,7 @@ import {
 // glass, so everything but the clock stays dark until Speculum is in use.
 
 interface VoiceState {
-  state: 'idle' | 'listening' | 'thinking' | 'speaking';
+  state: 'idle' | 'listening' | 'searching' | 'thinking' | 'speaking';
   request: string;
   reply: string;
   updated: number; // seconds
@@ -58,6 +58,7 @@ const FADE = 'duration-[3000ms]';
 const STATUS_LABEL: Record<VoiceState['state'], string> = {
   idle: '',
   listening: "I'm all ears…",
+  searching: 'Searching the web…',
   thinking: 'Thinking…',
   speaking: '',
 };
@@ -141,7 +142,7 @@ export function MirrorPage() {
       >
         {voice && STATUS_LABEL[voice.state] && (
           <div className="mb-6 flex items-center gap-4 text-3xl text-cyan-300">
-            {voice.state === 'thinking' ? (
+            {voice.state === 'thinking' || voice.state === 'searching' ? (
               <LoaderCircle className="h-10 w-10 animate-spin" strokeWidth={1.5} aria-hidden />
             ) : (
               <span className="h-4 w-4 animate-pulse rounded-full bg-cyan-300" />

@@ -71,7 +71,7 @@ def read_voice_messages(after: int = 0) -> dict:
 # What the voice assistant is doing right now, for the mirror display. Kept in
 # memory only: it describes the current moment, not history.
 class VoiceStateIn(BaseModel):
-    state: Literal["idle", "listening", "thinking", "speaking"]
+    state: Literal["idle", "listening", "searching", "thinking", "speaking"]
     request: str = Field(default="", max_length=_MAX_CONTENT)
     reply: str = Field(default="", max_length=_MAX_CONTENT)
 

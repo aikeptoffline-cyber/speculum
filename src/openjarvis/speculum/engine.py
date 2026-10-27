@@ -79,8 +79,10 @@ class Ears:
             language=language,
             beam_size=1,
             vad_filter=True,
-            # Context that steers Whisper toward spelling the wake word right.
-            initial_prompt="Speculum, what time is it?",
+            # No initial_prompt: Whisper copies it when unsure. "Speculum, what
+            # time is it?" turned "what's the latest news" into the time, and
+            # "Speculum." alone made it hear the wake word in background noise.
+            # Unprimed misspellings ("Spuckulum") are caught by find_wake_word.
         )
         return " ".join(s.text.strip() for s in segments).strip()
 
@@ -102,7 +104,7 @@ class Mouth:
 
 
 def ask_sentences(
-    history: list[dict[str, str]], model: str = MODEL
+    history: list[dict[str, str]], model: str = MODEL, web: str | None = None
 ) -> Iterator[str]:
     """Ask the local model on the CPU and yield its reply sentence by sentence.
 
@@ -120,6 +122,13 @@ def ask_sentences(
         system += (
             f" The weather in {weather['place']} right now is "
             f"{weather['temperature']} degrees {weather['unit']}, {weather['summary']}."
+        )
+    if web:
+        system += (
+            " Web search results for the user's request follow. Answer only from "
+            "them and name the source briefly. If they don't contain the answer, "
+            "say you couldn't find it; never guess. For news, say the top two or "
+            "three headlines in a few words each:\n" + web
         )
     messages = [{"role": "system", "content": system}, *history]
     payload = {

@@ -28,6 +28,7 @@ from openjarvis.speculum.engine import (
     ask_sentences,
     find_wake_word,
 )
+from openjarvis.speculum.web import needs_web, web_context
 from openjarvis.speech.voice_io import play_wav, record_until_silence
 
 VOICE_LOG_URL = "http://127.0.0.1:8000/v1/voice/log"
@@ -153,11 +154,16 @@ def main() -> None:
 
         history.append({"role": "user", "content": request})
         start = time.perf_counter()
+        web = None
+        if needs_web(request):
+            show_state("searching", request)
+            web = web_context(request)
+            show_state("thinking", request)
         first_words = 0.0
         spoken: list[str] = []
         try:
             # Speak each sentence as soon as the model has written it.
-            for sentence in ask_sentences(history[-MAX_TURNS:]):
+            for sentence in ask_sentences(history[-MAX_TURNS:], web=web):
                 print(f"Speculum: {sentence}", flush=True)
                 audio = mouth.synthesize(sentence)
                 if not spoken:
