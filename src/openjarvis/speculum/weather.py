@@ -36,7 +36,7 @@ def _location() -> tuple[float, float] | None:
 
 
 def current_weather() -> dict | None:
-    """Return {place, temperature, unit, summary}, or None without a location.
+    """Return {place, temperature, unit, summary, is_day}, or None without a location.
 
     Cached for 15 minutes; NWS updates hourly forecasts about once an hour.
     """
@@ -64,6 +64,7 @@ def current_weather() -> dict | None:
         "temperature": now["temperature"],
         "unit": now["temperatureUnit"],
         "summary": now["shortForecast"],
+        "is_day": now["isDaytime"],
     }
     _cache.update(at=time.time(), data=data, location=location)
     return data

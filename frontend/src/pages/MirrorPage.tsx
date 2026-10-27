@@ -1,4 +1,17 @@
 import { useEffect, useState } from 'react';
+import {
+  Cloud,
+  CloudFog,
+  CloudLightning,
+  CloudMoon,
+  CloudRain,
+  CloudSnow,
+  CloudSun,
+  Moon,
+  Sun,
+  Wind,
+  type LucideIcon,
+} from 'lucide-react';
 
 // Full-screen display shown behind the two-way mirror. Black is see-through
 // glass, so everything but the clock stays dark until Speculum is in use.
@@ -15,6 +28,23 @@ interface Weather {
   temperature: number;
   unit: string;
   summary: string;
+  is_day: boolean;
+}
+
+// Pick an icon from the NWS short forecast ("Chance Rain Showers",
+// "Mostly Cloudy"...). Checked in order, so the strongest condition wins.
+function weatherIcon({ summary, is_day }: Weather): LucideIcon {
+  const s = summary.toLowerCase();
+  if (s.includes('thunder')) return CloudLightning;
+  if (s.includes('snow') || s.includes('sleet') || s.includes('ice')) return CloudSnow;
+  if (s.includes('rain') || s.includes('shower') || s.includes('drizzle')) return CloudRain;
+  if (s.includes('fog') || s.includes('haze') || s.includes('smoke')) return CloudFog;
+  if (s.includes('wind') || s.includes('breezy')) return Wind;
+  if (s.includes('partly') || s.includes('mostly sunny') || s.includes('mostly clear')) {
+    return is_day ? CloudSun : CloudMoon;
+  }
+  if (s.includes('cloud') || s.includes('overcast')) return Cloud;
+  return is_day ? Sun : Moon;
 }
 
 const POLL_MS = 400;
@@ -62,6 +92,22 @@ function useNow(): Date {
   return now;
 }
 
+function WeatherBlock({ weather }: { weather: Weather }) {
+  const Icon = weatherIcon(weather);
+  return (
+    <div className="mt-6 flex flex-col items-center">
+      <div className="flex items-center gap-4">
+        <Icon className="h-16 w-16" strokeWidth={1.25} aria-hidden />
+        <span className="text-6xl font-light">
+          {weather.temperature}°{weather.unit}
+        </span>
+      </div>
+      <div className="mt-2 text-3xl text-zinc-300">{weather.summary}</div>
+      <div className="mt-1 text-2xl text-zinc-500">{weather.place}</div>
+    </div>
+  );
+}
+
 export function MirrorPage() {
   const voice = usePoll<VoiceState>('/v1/voice/state', POLL_MS);
   const weather = usePoll<{ weather: Weather | null }>(
@@ -77,22 +123,14 @@ export function MirrorPage() {
 
   return (
     <div className="fixed inset-0 cursor-none select-none overflow-hidden bg-black text-white">
-      <div className="absolute left-12 top-10">
-        <div className="text-8xl font-light tabular-nums">
+      <div className="absolute left-12 top-10 flex flex-col items-center text-center">
+        <div className="text-9xl font-light tabular-nums">
           {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </div>
         <div className="mt-2 text-3xl text-zinc-400">
           {now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
         </div>
-        {weather && (
-          <div className="mt-6">
-            <div className="text-5xl font-light">
-              {weather.temperature}°{weather.unit}{' '}
-              <span className="text-3xl text-zinc-300">{weather.summary}</span>
-            </div>
-            <div className="mt-1 text-2xl text-zinc-500">{weather.place}</div>
-          </div>
-        )}
+        {weather && <WeatherBlock weather={weather} />}
       </div>
 
       <div
