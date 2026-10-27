@@ -79,10 +79,11 @@ class Ears:
             language=language,
             beam_size=1,
             vad_filter=True,
-            # No initial_prompt: Whisper copies it when unsure. "Speculum, what
-            # time is it?" turned "what's the latest news" into the time, and
-            # "Speculum." alone made it hear the wake word in background noise.
-            # Unprimed misspellings ("Spuckulum") are caught by find_wake_word.
+            # Hotwords bias Whisper toward the wake word without the copying an
+            # initial_prompt causes: a prompt of "Speculum, what time is it?"
+            # replaced "what's the latest news", and no hint at all heard the
+            # user's accent as "Spirited" or "Standing".
+            hotwords="Speculum",
         )
         return " ".join(s.text.strip() for s in segments).strip()
 
