@@ -23,6 +23,7 @@ from openjarvis.speculum.engine import (
     MODEL,
     THREADS,
     Ears,
+    SENTENCE_END,
     Mouth,
     ask_sentences,
     find_wake_word,
@@ -36,6 +37,8 @@ DEBUG_AUDIO_DIR = (
 )
 # Pause after speaking so the speaker's tail does not get recorded.
 ECHO_PAUSE_SECONDS = 1.5
+# Background talk can keep a recording open, so cap its length.
+MAX_RECORD_SECONDS = 10
 # Keep only the most recent turns in the conversation sent to the model.
 MAX_TURNS = 12
 
@@ -91,7 +94,7 @@ def main() -> None:
 
     while True:
         try:
-            audio = record_until_silence()
+            audio = record_until_silence(max_seconds=MAX_RECORD_SECONDS)
         except KeyboardInterrupt:
             print("Stopped.")
             return
@@ -115,7 +118,8 @@ def main() -> None:
             say(mouth, "Yes?")
             last_reply = "Yes?"
             start = time.perf_counter()
-            request = ears.transcribe(record_until_silence())
+            heard = ears.transcribe(record_until_silence(max_seconds=MAX_RECORD_SECONDS))
+            request = SENTENCE_END.split(heard, maxsplit=1)[0]
             stt = time.perf_counter() - start
             if not request or is_echo(request, last_reply):
                 continue

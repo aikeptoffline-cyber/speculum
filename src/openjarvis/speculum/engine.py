@@ -27,7 +27,9 @@ SYSTEM_PROMPT = (
     "You are Speculum, a voice assistant built into a smart mirror. Answer "
     "briefly and conversationally, in one or two short plain sentences with "
     "no markdown, since your answers are read aloud. You cannot set alarms, "
-    "timers or reminders, or control devices, so never offer to."
+    "timers or reminders, or control devices, so never offer to. Answer only "
+    "what was asked. Never guess or comment on the user's feelings, mood, "
+    "relationships or personal life."
 )
 
 WAKE_WORD = "speculum"
@@ -51,7 +53,10 @@ def find_wake_word(text: str) -> str | None:
             group = words[i : i + n]
             joined = "".join(w.group().lower() for w in group)
             if SequenceMatcher(None, joined, WAKE_WORD).ratio() >= WAKE_SIMILARITY:
-                return text[group[-1].end() :].lstrip(" ,.!?").strip()
+                request = text[group[-1].end() :].lstrip(" ,.!?").strip()
+                # Keep only the first sentence: anything after it is usually
+                # other people or a TV still talking in the room.
+                return SENTENCE_END.split(request, maxsplit=1)[0]
     return None
 
 
