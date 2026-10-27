@@ -31,6 +31,7 @@ from openjarvis.speculum.engine import (
 from openjarvis.speech.voice_io import play_wav, record_until_silence
 
 VOICE_LOG_URL = "http://127.0.0.1:8000/v1/voice/log"
+VOICE_STATE_URL = "http://127.0.0.1:8000/v1/voice/state"
 # Development only: set to a folder to save recordings where no wake word was found.
 DEBUG_AUDIO_DIR = (
     Path(os.environ["SPECULUM_DEBUG_AUDIO"]) if os.environ.get("SPECULUM_DEBUG_AUDIO") else None
@@ -72,11 +73,26 @@ def log_to_web(role: str, content: str) -> None:
         pass
 
 
-def say(mouth: Mouth, text: str) -> None:
+def show_state(state: str, request: str = "", reply: str = "") -> None:
+    """Tell the mirror display what Speculum is doing. Never stops the loop."""
+    try:
+        httpx.post(
+            VOICE_STATE_URL,
+            json={"state": state, "request": request, "reply": reply},
+            timeout=2.0,
+        ).raise_for_status()
+    except httpx.HTTPError:
+        pass
+
+
+def say(mouth: Mouth, text: str, request: str = "") -> None:
     """Show the text, then speak it."""
     print(f"Speculum: {text}", flush=True)
     log_to_web("assistant", text)
-    play_wav(mouth.synthesize(text))
+    audio = mouth.synthesize(text)
+    show_state("speaking", request, text)
+    play_wav(audio)
+    show_state("idle", request, text)
     time.sleep(ECHO_PAUSE_SECONDS)
 
 
@@ -117,6 +133,7 @@ def main() -> None:
             # Wake word on its own: answer and listen for the request.
             say(mouth, "Yes?")
             last_reply = "Yes?"
+            show_state("listening")
             start = time.perf_counter()
             heard = ears.transcribe(record_until_silence(max_seconds=MAX_RECORD_SECONDS))
             request = SENTENCE_END.split(heard, maxsplit=1)[0]
@@ -126,9 +143,10 @@ def main() -> None:
 
         print(f"You: {request}", flush=True)
         log_to_web("user", request)
+        show_state("thinking", request)
 
         if STOP_PHRASE.match(request):
-            say(mouth, STOP_REPLY)
+            say(mouth, STOP_REPLY, request)
             history.clear()
             last_reply = STOP_REPLY
             continue
@@ -144,15 +162,19 @@ def main() -> None:
                 audio = mouth.synthesize(sentence)
                 if not spoken:
                     first_words = stt + time.perf_counter() - start
+                # The text appears on the mirror as the sentence is spoken.
+                show_state("speaking", request, " ".join([*spoken, sentence]))
                 play_wav(audio)
                 spoken.append(sentence)
         except httpx.HTTPError as exc:
             print(f"Could not reach the model: {exc}", flush=True)
         if not spoken:
             history.pop()
+            show_state("idle")
             continue
 
         reply = " ".join(spoken)
+        show_state("idle", request, reply)
         log_to_web("assistant", reply)
         history.append({"role": "assistant", "content": reply})
         last_reply = reply

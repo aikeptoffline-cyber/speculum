@@ -65,3 +65,26 @@ def append_voice_message(body: VoiceMessageIn) -> dict:
 @router.get("/v1/voice/log")
 def read_voice_messages(after: int = 0) -> dict:
     return {"messages": [entry for entry in _read_all() if entry["seq"] > after]}
+
+
+# What the voice assistant is doing right now, for the mirror display. Kept in
+# memory only: it describes the current moment, not history.
+class VoiceStateIn(BaseModel):
+    state: Literal["idle", "listening", "thinking", "speaking"]
+    request: str = Field(default="", max_length=_MAX_CONTENT)
+    reply: str = Field(default="", max_length=_MAX_CONTENT)
+
+
+_state: dict = {"state": "idle", "request": "", "reply": "", "updated": 0.0}
+
+
+@router.post("/v1/voice/state")
+def set_voice_state(body: VoiceStateIn) -> dict:
+    global _state
+    _state = {**body.model_dump(), "updated": time.time()}
+    return _state
+
+
+@router.get("/v1/voice/state")
+def get_voice_state() -> dict:
+    return _state
