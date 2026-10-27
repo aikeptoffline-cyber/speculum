@@ -1,0 +1,161 @@
+"""Speculum voice loop: say "Speculum", then your request.
+
+Runs on the CPU only. Every spoken reply is also shown as text, in the
+terminal and in the OpenJarvis web chat, before it is spoken. Each request's
+stage timings are appended to ~/.openjarvis/speculum-timings.jsonl.
+
+Usage:
+    python -m openjarvis.speculum.voice_loop
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+
+import httpx
+
+from openjarvis.core.paths import get_config_dir
+from openjarvis.speculum.engine import (
+    MODEL,
+    THREADS,
+    Ears,
+    Mouth,
+    ask_sentences,
+    find_wake_word,
+)
+from openjarvis.speech.voice_io import play_wav, record_until_silence
+
+VOICE_LOG_URL = "http://127.0.0.1:8000/v1/voice/log"
+# Pause after speaking so the speaker's tail does not get recorded.
+ECHO_PAUSE_SECONDS = 1.5
+# Keep only the most recent turns in the conversation sent to the model.
+MAX_TURNS = 12
+
+WORD = re.compile(r"[a-z']+")
+# Said after the wake word to end the conversation, e.g. "Speculum, stop".
+STOP_PHRASE = re.compile(
+    r"^(?:stop|stop talking|that's all|that is all|goodbye|good bye|never mind|"
+    r"nevermind|be quiet)\b[.!]*$",
+    re.IGNORECASE,
+)
+STOP_REPLY = "Okay, I'll stop. Say Speculum when you need me."
+
+
+def is_echo(heard: str, last_reply: str) -> bool:
+    """True if the heard words are mostly words Speculum just said."""
+    heard_words = WORD.findall(heard.lower())
+    if not heard_words or not last_reply:
+        return False
+    reply_words = set(WORD.findall(last_reply.lower()))
+    overlap = sum(1 for word in heard_words if word in reply_words)
+    return overlap / len(heard_words) >= 0.6
+
+
+def log_to_web(role: str, content: str) -> None:
+    """Show this message in the OpenJarvis web chat. Never stops the loop."""
+    try:
+        httpx.post(
+            VOICE_LOG_URL, json={"role": role, "content": content}, timeout=5.0
+        ).raise_for_status()
+    except httpx.HTTPError:
+        pass
+
+
+def say(mouth: Mouth, text: str) -> None:
+    """Show the text, then speak it."""
+    print(f"Speculum: {text}", flush=True)
+    log_to_web("assistant", text)
+    play_wav(mouth.synthesize(text))
+    time.sleep(ECHO_PAUSE_SECONDS)
+
+
+def main() -> None:
+    timings_path = get_config_dir() / "speculum-timings.jsonl"
+    ears = Ears()
+    mouth = Mouth()
+    history: list[dict[str, str]] = []
+    last_reply = ""
+    # Load the model now so the first request doesn't wait for it.
+    list(ask_sentences([{"role": "user", "content": "Say ok."}]))
+    print(f"Listening for 'Speculum' (CPU only, {THREADS} threads, {MODEL}).")
+    print("Press Ctrl+C to stop.", flush=True)
+
+    while True:
+        try:
+            audio = record_until_silence()
+        except KeyboardInterrupt:
+            print("Stopped.")
+            return
+
+        start = time.perf_counter()
+        heard = ears.transcribe(audio)
+        stt = time.perf_counter() - start
+        if not heard or is_echo(heard, last_reply):
+            continue
+
+        request = find_wake_word(heard)
+        if request is None:
+            continue
+        if not request:
+            # Wake word on its own: answer and listen for the request.
+            say(mouth, "Yes?")
+            last_reply = "Yes?"
+            start = time.perf_counter()
+            request = ears.transcribe(record_until_silence())
+            stt = time.perf_counter() - start
+            if not request or is_echo(request, last_reply):
+                continue
+
+        print(f"You: {request}", flush=True)
+        log_to_web("user", request)
+
+        if STOP_PHRASE.match(request):
+            say(mouth, STOP_REPLY)
+            history.clear()
+            last_reply = STOP_REPLY
+            continue
+
+        history.append({"role": "user", "content": request})
+        start = time.perf_counter()
+        first_words = 0.0
+        spoken: list[str] = []
+        try:
+            # Speak each sentence as soon as the model has written it.
+            for sentence in ask_sentences(history[-MAX_TURNS:]):
+                print(f"Speculum: {sentence}", flush=True)
+                audio = mouth.synthesize(sentence)
+                if not spoken:
+                    first_words = stt + time.perf_counter() - start
+                play_wav(audio)
+                spoken.append(sentence)
+        except httpx.HTTPError as exc:
+            print(f"Could not reach the model: {exc}", flush=True)
+        if not spoken:
+            history.pop()
+            continue
+
+        reply = " ".join(spoken)
+        log_to_web("assistant", reply)
+        history.append({"role": "assistant", "content": reply})
+        last_reply = reply
+        time.sleep(ECHO_PAUSE_SECONDS)
+        with timings_path.open("a") as f:
+            f.write(
+                json.dumps(
+                    {
+                        "time": time.time(),
+                        "model": MODEL,
+                        "threads": THREADS,
+                        "stt_s": round(stt, 2),
+                        "first_words_s": round(first_words, 2),
+                        "reply_done_s": round(stt + time.perf_counter() - start, 2),
+                    }
+                )
+                + "\n"
+            )
+
+
+if __name__ == "__main__":
+    main()
