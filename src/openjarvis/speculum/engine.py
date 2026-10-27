@@ -22,7 +22,8 @@ THREADS = int(os.environ.get("SPECULUM_THREADS", "4"))
 OLLAMA_URL = os.environ.get("SPECULUM_OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
 # Apache-2.0 and accurate in the phase 1 benchmark; see speculum.bench.
 MODEL = os.environ.get("SPECULUM_MODEL", "qwen3.5:4B")
-STT_MODEL = os.environ.get("SPECULUM_STT_MODEL", "base")
+# "small" handles accents much better than "base" for ~1-3 s more; see bench.
+STT_MODEL = os.environ.get("SPECULUM_STT_MODEL", "small")
 VOICE = os.environ.get("SPECULUM_VOICE", "af_heart")
 
 SYSTEM_PROMPT = (

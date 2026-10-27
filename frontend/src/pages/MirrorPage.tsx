@@ -7,6 +7,7 @@ import {
   CloudRain,
   CloudSnow,
   CloudSun,
+  LoaderCircle,
   Moon,
   Sun,
   Wind,
@@ -139,9 +140,13 @@ export function MirrorPage() {
         }`}
       >
         {voice && STATUS_LABEL[voice.state] && (
-          <div className="mb-6 flex items-center gap-3 text-2xl text-cyan-300">
-            <span className="h-3 w-3 animate-pulse rounded-full bg-cyan-300" />
-            {STATUS_LABEL[voice.state]}
+          <div className="mb-6 flex items-center gap-4 text-3xl text-cyan-300">
+            {voice.state === 'thinking' ? (
+              <LoaderCircle className="h-10 w-10 animate-spin" strokeWidth={1.5} aria-hidden />
+            ) : (
+              <span className="h-4 w-4 animate-pulse rounded-full bg-cyan-300" />
+            )}
+            <span className="animate-pulse">{STATUS_LABEL[voice.state]}</span>
           </div>
         )}
         {voice?.request && (
