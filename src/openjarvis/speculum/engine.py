@@ -115,10 +115,7 @@ def ask_sentences(
     # The model has no clock or weather feed, so tell it with every request.
     now = datetime.now().strftime("%A, %B %d, %Y, %I:%M %p")
     system = f"{SYSTEM_PROMPT} The current local date and time is {now}."
-    try:
-        weather = current_weather()
-    except (httpx.HTTPError, KeyError, ValueError):
-        weather = None
+    weather = current_weather()
     if weather:
         system += (
             f" The weather in {weather['place']} right now is "
@@ -154,6 +151,8 @@ def ask_sentences(
             if not line:
                 continue
             chunk = json.loads(line)
+            if "error" in chunk:
+                raise RuntimeError(f"Ollama: {chunk['error']}")
             buffer += chunk.get("message", {}).get("content", "")
             *sentences, buffer = SENTENCE_END.split(buffer)
             for sentence in sentences:

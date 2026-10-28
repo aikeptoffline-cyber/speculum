@@ -12,7 +12,6 @@ import time
 from pathlib import Path
 from typing import Literal
 
-import httpx
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -21,6 +20,7 @@ from openjarvis.core.paths import get_config_dir
 router = APIRouter()
 _LOCK = threading.Lock()
 _MAX_CONTENT = 8000
+_MAX_MESSAGES = 300
 
 
 def _log_path() -> Path:
@@ -50,16 +50,19 @@ class VoiceMessageIn(BaseModel):
 @router.post("/v1/voice/log")
 def append_voice_message(body: VoiceMessageIn) -> dict:
     with _LOCK:
+        entries = _read_all()
         entry = {
-            "seq": len(_read_all()) + 1,
+            # Continue from the last number even after old messages are dropped.
+            "seq": entries[-1]["seq"] + 1 if entries else 1,
             "role": body.role,
             "content": body.content,
             "timestamp": time.time(),
         }
+        # Keep only recent messages so the log never grows without limit.
+        entries = [*entries, entry][-_MAX_MESSAGES:]
         path = _log_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(entry) + "\n")
+        path.write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
     return entry
 
 
@@ -96,7 +99,4 @@ def get_weather() -> dict:
     """Weather for the mirror display; empty when no location is set."""
     from openjarvis.speculum.weather import current_weather
 
-    try:
-        return {"weather": current_weather()}
-    except (httpx.HTTPError, KeyError, ValueError):
-        return {"weather": None}
+    return {"weather": current_weather()}

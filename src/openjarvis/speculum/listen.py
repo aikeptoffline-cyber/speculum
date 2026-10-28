@@ -25,6 +25,8 @@ MIN_LEVEL = 300  # never treat near-silence as speech
 END_SECONDS = 1.0
 PRE_ROLL_SECONDS = 0.5  # keep the start of the first word
 BACKGROUND_SECONDS = 3.0
+# A click, bang or door is shorter than this; skip it instead of transcribing.
+MIN_SPEECH_SECONDS = 0.35
 # Log the background level now and then, to see how the room changes over a day.
 LOG_EVERY_SECONDS = 30 * 60
 _last_log = 0.0
@@ -45,7 +47,7 @@ def record_request(max_seconds: float = 10.0) -> bytes:
     background: deque[float] = deque(maxlen=int(BACKGROUND_SECONDS * per_second))
     pre_roll: deque[bytes] = deque(maxlen=int(PRE_ROLL_SECONDS * per_second))
     frames: list[bytes] = []
-    quiet_chunks = 0
+    quiet_chunks = loud_chunks = 0
 
     with sd.RawInputStream(
         samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=CHUNK
@@ -63,15 +65,25 @@ def record_request(max_seconds: float = 10.0) -> bytes:
                     print(f"(background level {floor:.0f} at {time.strftime('%H:%M')})", flush=True)
                 if len(background) > per_second and level > max(MIN_LEVEL, floor * START_RATIO):
                     frames = [*pre_roll, chunk]
+                    loud_chunks = 1
                 else:
                     background.append(level)
                     pre_roll.append(chunk)
                 continue
 
             frames.append(chunk)
-            quiet_chunks = quiet_chunks + 1 if level < floor * END_RATIO else 0
-            if quiet_chunks >= END_SECONDS * per_second or len(frames) >= max_seconds * per_second:
+            if level < floor * END_RATIO:
+                quiet_chunks += 1
+            else:
+                quiet_chunks = 0
+                loud_chunks += 1
+            if len(frames) >= max_seconds * per_second:
                 break
+            if quiet_chunks >= END_SECONDS * per_second:
+                if loud_chunks >= MIN_SPEECH_SECONDS * per_second:
+                    break
+                # Too short to be speech: drop it and keep listening.
+                frames, quiet_chunks, loud_chunks = [], 0, 0
 
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:

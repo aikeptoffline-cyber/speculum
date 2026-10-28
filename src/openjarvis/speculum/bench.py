@@ -32,7 +32,8 @@ REQUESTS = [
     "Speculum, how many minutes are in a day?",
     "Speculum, what should I wear on a rainy day?",
 ]
-DEFAULT_MODELS = ["qwen3.5:2b", "gemma2:2b", "llama3.2", "qwen3.5:4B", "gemma4:e4b"]
+# Only models whose licenses allow shipping (Apache-2.0); see the project notes.
+DEFAULT_MODELS = ["qwen3.5:2b", "qwen3.5:4B", "gemma4:e4b"]
 
 
 def median(values: list[float]) -> float:
