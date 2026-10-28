@@ -34,7 +34,12 @@ from openjarvis.speech.voice_io import play_wav
 
 VOICE_LOG_URL = "http://127.0.0.1:8000/v1/voice/log"
 VOICE_STATE_URL = "http://127.0.0.1:8000/v1/voice/state"
-# Development only: set to a folder to save recordings where no wake word was found.
+# Development only: set to a folder to save recordings where no wake word was
+# found, and to log every transcript. Off by default: both can hold other
+# people's conversations. Saved recordings are pruned to the last
+# DEBUG_KEEP_FILES and never kept longer than a day.
+DEBUG_KEEP_FILES = 20
+DEBUG_MAX_AGE_SECONDS = 24 * 3600
 DEBUG_AUDIO_DIR = (
     Path(os.environ["SPECULUM_DEBUG_AUDIO"]) if os.environ.get("SPECULUM_DEBUG_AUDIO") else None
 )
@@ -73,6 +78,16 @@ def log_to_web(role: str, content: str) -> None:
         ).raise_for_status()
     except httpx.HTTPError:
         pass
+
+
+def save_debug_audio(audio: bytes) -> None:
+    """Keep a missed recording for wake word tuning, pruning old ones."""
+    DEBUG_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    (DEBUG_AUDIO_DIR / f"miss-{int(time.time())}.wav").write_bytes(audio)
+    files = sorted(DEBUG_AUDIO_DIR.glob("miss-*.wav"), key=lambda f: f.stat().st_mtime)
+    for i, f in enumerate(files):
+        if i < len(files) - DEBUG_KEEP_FILES or time.time() - f.stat().st_mtime > DEBUG_MAX_AGE_SECONDS:
+            f.unlink()
 
 
 def show_state(state: str, request: str = "", reply: str = "") -> None:
@@ -123,13 +138,12 @@ def main() -> None:
         if not heard or is_echo(heard, last_reply):
             continue
 
-        print(f"(heard: {heard})", flush=True)
+        if DEBUG_AUDIO_DIR:
+            print(f"(heard: {heard})", flush=True)
         request = find_wake_word(heard)
         if request is None:
             if DEBUG_AUDIO_DIR:
-                # Development only: keep misses to tune the wake word.
-                DEBUG_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-                (DEBUG_AUDIO_DIR / f"miss-{int(time.time())}.wav").write_bytes(audio)
+                save_debug_audio(audio)
             continue
         if not request:
             # Wake word on its own: answer and listen for the request.
