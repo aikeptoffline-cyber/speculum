@@ -47,6 +47,9 @@ ECHO_PAUSE_SECONDS = 1.5
 MAX_RECORD_SECONDS = 10
 # Keep only the most recent turns in the conversation sent to the model.
 MAX_TURNS = 12
+# A minute with no new request ends the conversation, so a later question
+# (maybe from someone else) starts fresh.
+CONVERSATION_TIMEOUT_SECONDS = 60
 # How long to wait between tries while Ollama is still starting at login.
 STARTUP_RETRY_SECONDS = 10
 
@@ -120,10 +123,14 @@ class Conversation:
     def __init__(self) -> None:
         self.history: list[dict[str, str]] = []
         self.last_reply = ""
+        self.last_turn = 0.0
 
     def add(self, role: str, content: str) -> None:
+        if time.monotonic() - self.last_turn > CONVERSATION_TIMEOUT_SECONDS:
+            self.history.clear()
         self.history.append({"role": role, "content": content})
         del self.history[:-MAX_TURNS]
+        self.last_turn = time.monotonic()
 
 
 def listen_for_request(ears: Ears, mouth: Mouth, convo: Conversation) -> str | None:
